@@ -63,7 +63,7 @@ export function checkFfmpeg() {
  * is: no Opus encoder in JavaScript, so a stream costs little CPU. A link
  * reaches FFmpeg as bytes on stdin (see source.js), never as a URL.
  */
-export function ffmpegArgs(source) {
+export function ffmpegArgs(source, volume = config.volume) {
   const args = ['-hide_banner', '-nostdin', '-loglevel', 'error'];
   if (source.type === 'chime') {
     args.push(
@@ -77,7 +77,7 @@ export function ffmpegArgs(source) {
   } else {
     // stdin only: a playlist in the stream cannot make FFmpeg open anything else.
     args.push('-protocol_whitelist', 'pipe', '-i', 'pipe:0', '-vn');
-    if (config.volume !== 100) args.push('-af', `volume=${config.volume / 100}`);
+    if (volume !== 100) args.push('-af', `volume=${volume / 100}`);
   }
   args.push('-ac', '2', '-ar', '48000', '-c:a', 'libopus', '-b:a', '96k', '-f', 'ogg', 'pipe:1');
   return args;
@@ -103,6 +103,7 @@ class GuildPlayer {
     this.textChannel = null;
     this.startedAt = 0;
     this.failures = 0;
+    this.volume = config.volume;
     this.pausedForEmpty = false;
     this.idleTimer = null;
     this.autoplayTimer = null;
@@ -265,7 +266,7 @@ class GuildPlayer {
   start(track) {
     clearTimeout(this.idleTimer);
     const fromLink = track.source.type === 'url';
-    const ffmpeg = spawn(config.ffmpegPath, ffmpegArgs(track.source), { stdio: [fromLink ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
+    const ffmpeg = spawn(config.ffmpegPath, ffmpegArgs(track.source, this.volume), { stdio: [fromLink ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
     this.ffmpeg = ffmpeg;
     const download = fromLink ? new AbortController() : null;
     this.download = download;

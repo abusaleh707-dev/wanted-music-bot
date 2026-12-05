@@ -1,3 +1,4 @@
+import { youtubeTrack } from './youtube.js';
 import { ChannelType, InteractionContextType, MessageFlags, PermissionFlagsBits, SlashCommandBuilder } from 'discord.js';
 import { config, isHttpUrl } from './config.js';
 import { CHIME, playerFor, players, resolveSource, trackFromUrl } from './player.js';
@@ -7,10 +8,8 @@ const command = (name, description) =>
   new SlashCommandBuilder().setName(name).setDescription(description).setContexts(InteractionContextType.Guild);
 
 export const commands = [
-  command('play', 'Play an audio link or radio stream in your voice channel.')
-    .addStringOption((o) => o.setName('url').setDescription('A direct http or https link to an audio file or stream').setRequired(true)),
-  command('radio', 'Play one of the radio stations set for this bot.')
-    .addStringOption((o) => o.setName('station').setDescription('The station').setRequired(true).setAutocomplete(true)),
+  command('play', 'Play a YouTube video by name or link.')
+    .addStringOption((o) => o.setName('url').setDescription('YouTube name or link').setRequired(true)),
   command('testsound', 'Play a short chime to check that voice works.'),
   command('skip', 'Skip to the next track.'),
   command('pause', 'Pause playback.'),
@@ -24,7 +23,7 @@ export const commands = [
         .setName('set')
         .setDescription('Pick the voice channel and what plays there while someone is in it.')
         .addChannelOption((o) => o.setName('channel').setDescription('The voice channel to stay in').addChannelTypes(ChannelType.GuildVoice).setRequired(true))
-        .addStringOption((o) => o.setName('source').setDescription('A link or a station; leave empty for the test sound').setAutocomplete(true)),
+        .addStringOption((o) => o.setName('source').setDescription('A link or a station; leave empty for silent mode').setAutocomplete(true)),
     )
     .addSubcommand((s) => s.setName('off').setDescription('Turn autoplay off and leave the channel.'))
     .addSubcommand((s) => s.setName('show').setDescription('Show where autoplay is on and what it plays.')),
@@ -36,7 +35,7 @@ export async function handleAutocomplete(interaction) {
   const focused = interaction.options.getFocused(true);
   const typed = String(focused.value).toLowerCase();
   const options = config.stations.map((s) => ({ name: s.name, value: s.name }));
-  if (focused.name === 'source') options.unshift({ name: 'Test sound', value: 'testsound' });
+  if (focused.name === 'source') options.unshift({ name: 'Silent / stay only', value: 'silent' });
   return interaction.respond(
     options
       .filter((o) => o.name.toLowerCase().includes(typed))
@@ -47,7 +46,7 @@ export async function handleAutocomplete(interaction) {
 
 export async function handleCommand(interaction) {
   const { commandName } = interaction;
-  if (commandName === 'play' || commandName === 'radio' || commandName === 'testsound') return enqueue(interaction);
+  if (commandName === 'play' || commandName === 'testsound') return enqueue(interaction);
   if (commandName === 'autoplay') return autoplay(interaction);
 
   const player = players.get(interaction.guildId);
@@ -63,7 +62,7 @@ export async function handleCommand(interaction) {
       return player.audio.unpause() ? interaction.reply('Resumed.') : ephemeral(interaction, 'Nothing is paused.');
     case 'stop':
       player.stop();
-      return interaction.reply(player.autoplayChannel ? 'Stopped and cleared the queue. Autoplay carries on while someone is in the channel.' : 'Stopped, cleared the queue and left the channel.');
+      return interaction.reply(player.autoplayChannel ? 'Stopped and cleared the queue. I will stay silently in the channel.' : 'Stopped, cleared the queue and left the channel.');
     case 'queue':
       return interaction.reply({ content: player.queueText(), allowedMentions: { parse: [] } });
     default:
@@ -89,8 +88,8 @@ async function enqueue(interaction) {
   let track = CHIME;
   if (interaction.commandName === 'play') {
     const url = interaction.options.getString('url', true).trim();
-    if (!isHttpUrl(url)) return ephemeral(interaction, 'That is not a link I can play. Use a direct http or https link to an audio file or stream.');
-    track = trackFromUrl(url);
+    await interaction.deferReply();
+    try { track = await youtubeTrack(url); } catch (err) { return interaction.editReply(err.message); }
   } else if (interaction.commandName === 'radio') {
     const name = interaction.options.getString('station', true).trim();
     const station = config.stations.find((s) => s.name.toLowerCase() === name.toLowerCase());
@@ -105,7 +104,7 @@ async function enqueue(interaction) {
     track = trackFromUrl(station.url, station.name);
   }
 
-  await interaction.deferReply();
+  if (!interaction.deferred) await interaction.deferReply();
   const player = playerFor(interaction.guild);
   player.textChannel = interaction.channel;
   try {
@@ -127,7 +126,7 @@ async function autoplay(interaction) {
   if (sub === 'show') {
     const player = players.get(interaction.guildId);
     if (!player?.autoplayChannel) return ephemeral(interaction, 'Autoplay is off. Turn it on with /autoplay set.');
-    return ephemeral(interaction, `Autoplay is on in ${player.autoplayChannel}: **${player.autoplay.title}** plays while someone is in the channel, and nothing streams when it is empty.`);
+    return ephemeral(interaction, `Autoplay is on in ${player.autoplayChannel}: ${player.autoplay ? player.autoplay.title : "Silent mode: plays only on request."}`);
   }
 
   if (sub === 'off') {
@@ -138,17 +137,14 @@ async function autoplay(interaction) {
 
   const channel = interaction.options.getChannel('channel', true);
   const source = interaction.options.getString('source') ?? '';
-  const track = resolveSource(source);
-  if (!track) {
-    return ephemeral(interaction, 'The source has to be a direct http or https link, the name of a station from /radio, or empty for the test sound.');
-  }
+  const track = null;
   const permissions = channel.permissionsFor(interaction.guild.members.me);
   if (!permissions?.has(PermissionFlagsBits.ViewChannel) || !permissions.has(PermissionFlagsBits.Connect) || !permissions.has(PermissionFlagsBits.Speak)) {
     return ephemeral(interaction, `I need the View Channel, Connect and Speak permissions in ${channel}.`);
   }
 
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-  await setAutoplaySetting(interaction.guildId, { channelId: channel.id, source });
+  await setAutoplaySetting(interaction.guildId, { channelId: channel.id, source: "silent" });
   const player = playerFor(interaction.guild);
   try {
     await player.setAutoplay(channel, track);
@@ -156,7 +152,7 @@ async function autoplay(interaction) {
     return interaction.editReply(`Saved, but I could not join ${channel} yet: ${err.message} I will keep trying.`);
   }
   return interaction.editReply({
-    content: `Autoplay is on. I stay in ${channel} and play **${track.title}** as soon as someone joins. When the channel is empty, nothing streams.`,
+    content: `Autoplay is on. I stay in ${channel} silently until someone requests a song.`,
     allowedMentions: { parse: [] },
   });
 }
@@ -179,11 +175,7 @@ export async function restoreAutoplay(client) {
       console.error(`[music-bot] ${guild.name}: the autoplay channel ${channelId} is not a voice channel I can see. Set it again with /autoplay set.`);
       continue;
     }
-    let track = resolveSource(source);
-    if (!track) {
-      console.error(`[music-bot] ${guild.name}: autoplay source "${source}" is not a link, a station from RADIO_STATIONS or testsound. Using the test sound.`);
-      track = CHIME;
-    }
+    const track = null; // migrate old test sound settings to silent mode
     await playerFor(guild)
       .setAutoplay(channel, track)
       .catch((err) => console.error(`[music-bot] ${guild.name}: ${err.message}`));
