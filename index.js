@@ -1,3 +1,4 @@
+import { handleArabic } from './src/arabic.js';
 import { ActivityType, Client, Events, GatewayIntentBits, MessageFlags, REST, Routes } from 'discord.js';
 import { config, assertConfig } from './src/config.js';
 import { commands, handleAutocomplete, handleCommand, restoreAutoplay } from './src/commands.js';
@@ -9,7 +10,7 @@ checkFfmpeg();
 // Guilds for slash commands, GuildVoiceStates to see who is in which voice
 // channel and to join one. Neither is privileged, so there is nothing to
 // switch on in the Developer Portal.
-const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates] });
+const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] });
 
 client.once(Events.ClientReady, async (c) => {
   console.log(`[music-bot] online as ${c.user.tag} in ${c.guilds.cache.size} server(s)`);
@@ -46,6 +47,8 @@ client.on(Events.InteractionCreate, async (interaction) => {
     }
   }
 });
+
+client.on(Events.MessageCreate, (message) => handleArabic(message).catch(err => console.error('[arabic]', err.message)));
 
 client.login(config.token).catch((error) => {
   if (String(error.code) === 'TokenInvalid' || String(error).includes('TOKEN_INVALID')) {
