@@ -11,6 +11,7 @@ import {
 } from '@discordjs/voice';
 import { config, isHttpUrl } from './config.js';
 import { PlayError, openStream } from './source.js';
+import { audiusTrack, isAudiusUrl, openAudiusStream } from './audius.js';
 
 /** One player per Discord server: its voice connection, its queue and what is playing. */
 export const players = new Map();
@@ -38,14 +39,23 @@ function titleFromUrl(url) {
   }
 }
 
-/** "testsound" (or nothing), a station name from RADIO_STATIONS, or a link. Undefined when it is none of those. */
-export function resolveSource(value) {
-  const text = (value || '').trim();
-  if (!text || text.toLowerCase() === 'testsound') return CHIME;
-  const station = config.stations.find((s) => s.name.toLowerCase() === text.toLowerCase());
-  if (station) return trackFromUrl(station.url, station.name);
-  if (isHttpUrl(text)) return trackFromUrl(text);
-  return undefined;
+/** Resolve a music request from either the Arabic or slash command. */
+export async function resolveTrack(input) {
+  const query = input.trim();
+  if (!query) throw new PlayError('اكتب اسم المقطع أو أرسل رابط صوت.');
+  if (isHttpUrl(query)) {
+    const url = new URL(query);
+    if (url.username || url.password) throw new PlayError('أرسل رابط بدون بيانات دخول.');
+    if (isAudiusUrl(url)) return audiusTrack(query, url);
+    if (/(^|\.)(youtube\.com|youtu\.be|googlevideo\.com)$/.test(url.hostname.replace(/\.$/, ''))) {
+      throw new PlayError('استخدم اسم المقطع في Audius أو أرسل رابط صوت مباشر.');
+    }
+    return trackFromUrl(url.href, titleFromUrl(url.href).slice(0, 150));
+  }
+  if (query.includes('://') || query.length > 300) {
+    throw new PlayError('اكتب اسم مقطع بحد أقصى 300 حرف أو أرسل رابط HTTP/HTTPS صحيح.');
+  }
+  return audiusTrack(query);
 }
 
 /** Stop at start-up with a clear line when FFmpeg is missing, instead of failing on the first /play. */
@@ -140,7 +150,7 @@ class GuildPlayer {
             entersState(connection, VoiceConnectionStatus.Connecting, 5_000),
           ]);
         } catch {
-          connection.destroy();
+          if (connection.state.status !== VoiceConnectionStatus.Destroyed) connection.destroy();
         }
       });
       connection.on(VoiceConnectionStatus.Destroyed, () => this.onDestroyed(connection));
@@ -149,7 +159,7 @@ class GuildPlayer {
     try {
       await entersState(connection, VoiceConnectionStatus.Ready, 20_000);
     } catch {
-      connection.destroy();
+      if (connection.state.status !== VoiceConnectionStatus.Destroyed) connection.destroy();
       throw new Error(`Could not connect to ${channel.name} within 20 seconds. Check that I have the Connect and Speak permissions there.`);
     }
     console.log(`[music-bot] ${this.guild.name}: in voice channel ${channel.name}`);
@@ -265,7 +275,7 @@ class GuildPlayer {
 
   start(track) {
     clearTimeout(this.idleTimer);
-    const fromLink = track.source.type === 'url';
+    const fromLink = track.source.type !== 'chime';
     const ffmpeg = spawn(config.ffmpegPath, ffmpegArgs(track.source, this.volume), { stdio: [fromLink ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
     this.ffmpeg = ffmpeg;
     const download = fromLink ? new AbortController() : null;
@@ -287,7 +297,10 @@ class GuildPlayer {
 
     if (fromLink) {
       ffmpeg.stdin.on('error', () => {}); // FFmpeg stopped before the download did
-      openStream(track.source.url, download.signal)
+      const bodyRequest = track.source.type === 'audius'
+        ? openAudiusStream(track.source.id, download.signal)
+        : openStream(track.source.url, download.signal);
+      bodyRequest
         .then((body) => {
           body.on('error', () => ffmpeg.stdin.destroy());
           body.pipe(ffmpeg.stdin);

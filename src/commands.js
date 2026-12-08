@@ -1,29 +1,29 @@
-import { youtubeTrack } from './youtube.js';
 import { ChannelType, InteractionContextType, MessageFlags, PermissionFlagsBits, SlashCommandBuilder } from 'discord.js';
-import { config, isHttpUrl } from './config.js';
-import { CHIME, playerFor, players, resolveSource, trackFromUrl } from './player.js';
+import { config } from './config.js';
+import { CHIME, playerFor, players, resolveTrack, trackFromUrl } from './player.js';
 import { getAutoplaySetting, setAutoplaySetting } from './store.js';
 
 const command = (name, description) =>
   new SlashCommandBuilder().setName(name).setDescription(description).setContexts(InteractionContextType.Guild);
 
 export const commands = [
-  command('play', 'Play a YouTube video by name or link.')
-    .addStringOption((o) => o.setName('url').setDescription('YouTube name or link').setRequired(true)),
+  command('play', 'Search Audius or play a direct audio link.')
+    .addStringOption((o) => o.setName('url').setDescription('اسم مقطع، رابط Audius أو رابط صوت مباشر').setRequired(true)),
+  command('radio', 'Play a configured radio station.')
+    .addStringOption((o) => o.setName('station').setDescription('Station name').setRequired(true).setAutocomplete(true)),
   command('testsound', 'Play a short chime to check that voice works.'),
   command('skip', 'Skip to the next track.'),
   command('pause', 'Pause playback.'),
   command('resume', 'Resume playback.'),
   command('stop', 'Stop, clear the queue and leave the voice channel.'),
   command('queue', 'Show what is playing and what is next.'),
-  command('autoplay', 'Stay in a voice channel and play as soon as someone joins it.')
+  command('autoplay', 'Stay silently in a voice channel until someone requests audio.')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .addSubcommand((s) =>
       s
         .setName('set')
-        .setDescription('Pick the voice channel and what plays there while someone is in it.')
-        .addChannelOption((o) => o.setName('channel').setDescription('The voice channel to stay in').addChannelTypes(ChannelType.GuildVoice).setRequired(true))
-        .addStringOption((o) => o.setName('source').setDescription('A link or a station; leave empty for silent mode').setAutocomplete(true)),
+        .setDescription('Pick the voice channel to stay in silently.')
+        .addChannelOption((o) => o.setName('channel').setDescription('The voice channel to stay in').addChannelTypes(ChannelType.GuildVoice).setRequired(true)),
     )
     .addSubcommand((s) => s.setName('off').setDescription('Turn autoplay off and leave the channel.'))
     .addSubcommand((s) => s.setName('show').setDescription('Show where autoplay is on and what it plays.')),
@@ -35,7 +35,6 @@ export async function handleAutocomplete(interaction) {
   const focused = interaction.options.getFocused(true);
   const typed = String(focused.value).toLowerCase();
   const options = config.stations.map((s) => ({ name: s.name, value: s.name }));
-  if (focused.name === 'source') options.unshift({ name: 'Silent / stay only', value: 'silent' });
   return interaction.respond(
     options
       .filter((o) => o.name.toLowerCase().includes(typed))
@@ -46,7 +45,7 @@ export async function handleAutocomplete(interaction) {
 
 export async function handleCommand(interaction) {
   const { commandName } = interaction;
-  if (commandName === 'play' || commandName === 'testsound') return enqueue(interaction);
+  if (commandName === 'play' || commandName === 'testsound' || commandName === 'radio') return enqueue(interaction);
   if (commandName === 'autoplay') return autoplay(interaction);
 
   const player = players.get(interaction.guildId);
@@ -89,7 +88,7 @@ async function enqueue(interaction) {
   if (interaction.commandName === 'play') {
     const url = interaction.options.getString('url', true).trim();
     await interaction.deferReply();
-    try { track = await youtubeTrack(url); } catch (err) { return interaction.editReply(err.message); }
+    try { track = await resolveTrack(url); } catch (err) { return interaction.editReply(err.message); }
   } else if (interaction.commandName === 'radio') {
     const name = interaction.options.getString('station', true).trim();
     const station = config.stations.find((s) => s.name.toLowerCase() === name.toLowerCase());
@@ -105,6 +104,13 @@ async function enqueue(interaction) {
   }
 
   if (!interaction.deferred) await interaction.deferReply();
+  if (interaction.member?.voice?.channelId !== channel.id) {
+    return interaction.editReply('ارجع للروم الصوتي وحاول مرة ثانية.');
+  }
+  const home = players.get(interaction.guildId)?.autoplayChannel;
+  if (home && home.id !== channel.id) {
+    return interaction.editReply(`ادخل روم البوت ${home} وحاول مرة ثانية.`);
+  }
   const player = playerFor(interaction.guild);
   player.textChannel = interaction.channel;
   try {
@@ -136,7 +142,6 @@ async function autoplay(interaction) {
   }
 
   const channel = interaction.options.getChannel('channel', true);
-  const source = interaction.options.getString('source') ?? '';
   const track = null;
   const permissions = channel.permissionsFor(interaction.guild.members.me);
   if (!permissions?.has(PermissionFlagsBits.ViewChannel) || !permissions.has(PermissionFlagsBits.Connect) || !permissions.has(PermissionFlagsBits.Speak)) {
@@ -157,17 +162,13 @@ async function autoplay(interaction) {
   });
 }
 
-/** On start: autoplay where /autoplay set it, else where AUTOJOIN_CHANNEL_ID points. */
+/** Restore the saved setting, or use the configured room for each server. */
 export async function restoreAutoplay(client) {
   for (const guild of client.guilds.cache.values()) {
     const saved = await getAutoplaySetting(guild.id);
     if (saved === false) continue; // turned off with /autoplay off
-    let channelId = saved?.channelId;
-    let source = saved?.source;
-    if (!saved && config.autojoinChannelId && guild.channels.cache.has(config.autojoinChannelId)) {
-      channelId = config.autojoinChannelId;
-      source = config.autoplay;
-    }
+    const channelId = saved?.channelId ??
+      config.autojoinChannelIds.find((id) => guild.channels.cache.has(id));
     if (!channelId) continue;
 
     const channel = guild.channels.cache.get(channelId);

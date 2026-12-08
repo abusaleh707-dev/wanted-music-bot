@@ -51,7 +51,7 @@ function checkedLookup(hostname, options, callback) {
  * redirects and checking every one. The bot downloads the audio itself and
  * hands FFmpeg only the bytes, so FFmpeg never opens a link of its own.
  */
-export function openStream(link, signal, hops = 0) {
+export function openStream(link, signal, hops = 0, headers = {}) {
   return new Promise((resolve, reject) => {
     const url = new URL(link);
     if (url.protocol !== 'http:' && url.protocol !== 'https:') {
@@ -70,7 +70,7 @@ export function openStream(link, signal, hops = 0) {
         lookup: checkedLookup,
         signal,
         timeout: 15_000,
-        headers: { 'user-agent': 'FadeHostMusicBot/1.0 (+https://github.com/FadeHost/discord-music-bot)', accept: 'audio/*, */*;q=0.5' },
+        headers: { 'user-agent': 'FadeHostMusicBot/1.0 (+https://github.com/FadeHost/discord-music-bot)', accept: 'audio/*, */*;q=0.5', ...headers },
       },
       (response) => {
         const status = response.statusCode ?? 0;
@@ -80,7 +80,10 @@ export function openStream(link, signal, hops = 0) {
             reject(new PlayError('That link redirects too many times.'));
             return;
           }
-          openStream(new URL(response.headers.location, url).toString(), signal, hops + 1).then(resolve, reject);
+          // Request credentials belong to the initial API host only.
+          Promise.resolve()
+            .then(() => openStream(new URL(response.headers.location, url), signal, hops + 1))
+            .then(resolve, reject);
           return;
         }
         if (status < 200 || status >= 300) {

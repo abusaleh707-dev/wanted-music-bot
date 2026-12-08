@@ -35,16 +35,17 @@ const radio = parseStations(process.env.RADIO_STATIONS);
 
 export const config = {
   token: (process.env.DISCORD_TOKEN || '').trim(),
+  audiusApiKey: (process.env.AUDIUS_API_KEY || '').trim(),
 
   // Stations for /radio, as Name|link pairs separated by commas.
   stations: radio.stations,
   skippedStations: radio.skipped,
 
-  // Autoplay defaults: stay in this voice channel and play AUTOPLAY while
-  // someone is in it. /autoplay set overrides them for its server.
-  autojoinChannelId: (process.env.AUTOJOIN_CHANNEL_ID || '').trim(),
-  // A link, the name of one of the stations above, or "testsound" (the default).
-  autoplay: (process.env.AUTOPLAY || '').trim(),
+  // One silent home channel per guild. Saved settings take priority.
+  autojoinChannelIds: [...new Set([
+    ...(process.env.AUTOJOIN_CHANNEL_IDS || '').split(/[,\s]+/),
+    (process.env.AUTOJOIN_CHANNEL_ID || '').trim(),
+  ].filter((id) => /^\d{17,20}$/.test(id)))],
 
   // Leave the voice channel after this many minutes with nothing to play (0 = never).
   idleLeaveMinutes: parseNumber(process.env.IDLE_LEAVE_MINUTES, 5, 0, 1440),
@@ -68,10 +69,7 @@ export function assertConfig() {
     console.error('[music-bot] DISCORD_TOKEN is not set. Add your bot token in the FadeHost panel: your bot, then Environment variables.');
     process.exit(1);
   }
-  for (const entry of config.skippedStations) {
-    console.warn(`[music-bot] RADIO_STATIONS: skipped "${entry}". Write each station as Name|https://link and separate them with commas.`);
-  }
-  if (config.autoplay && !config.autojoinChannelId) {
-    console.warn('[music-bot] AUTOPLAY is set but AUTOJOIN_CHANNEL_ID is not, so it has no channel to play in. Set both, or use /autoplay set in Discord.');
+  if (config.skippedStations.length) {
+    console.warn('[music-bot] RADIO_STATIONS: skipped an invalid entry. Use Name|https://link pairs separated by commas.');
   }
 }
