@@ -1,52 +1,45 @@
-# FadeHost Music Bot
+# بوت أبو صالح | Wanted Music Bot
 
-A Discord music bot that plays audio links and internet radio in your voice channels. It keeps a queue, skips and pauses, and it can wait in a voice channel and start playing the moment someone joins. It runs on Discord's current voice stack, including the end-to-end encryption (DAVE) Discord has required for voice since March 2026.
+يشغّل مقاطع Audius المتاحة للبث العام وروابط الصوت المباشرة. لكل سيرفر طابوره وتحكّمه بالصوت. البوت يدخل الرومات المحددة بصمت ويعيد محاولة الاتصال بعد دقيقة إذا انقطع. يبدأ بث الصوت عند الطلب فقط.
 
-It plays direct links to audio files and streams: MP3, OGG, AAC, FLAC, Icecast and Shoutcast radio. It does not play YouTube or Spotify, because their terms do not allow bots to stream from them.
+## تحديث النسخة على FadeHost
 
-Anyone in your server can hand `/play` a link, so the bot downloads links itself and refuses private and local addresses (your own network, the machine it runs on), redirects included. FFmpeg only ever sees the audio bytes.
+1. فك الضغط على جهازك وارفع ملفات المشروع للمستودع المربوط بالاستضافة. إذا كان فيه أمر بناء قديم يشغّل `setup-youtube.sh`، استبدله بـ `npm ci` إذا كانت اللوحة تتطلب أمر بناء. خَلّ أمر التشغيل `npm start`.
+2. استخدم Node.js ‏22.12 أو أحدث وFFmpeg مع libopus. احتفظ بقيمة `DISCORD_TOKEN` في متغيرات الاستضافة. أضف `AUDIUS_API_KEY` من [Audius](https://api.audius.co/plans) إذا ظهر خطأ وصول أو احتجت حصة API أعلى.
+3. إذا الرومين محفوظين من قبل بـ `/autoplay set`، البوت يستعيدهم. تقدر تضبط كل روم بنفس الأمر. أو استخدم متغير `AUTOJOIN_CHANNEL_IDS` وحط فيه معرّفي الرومين الصوتيين مفصولين بفاصلة. الإعداد المحفوظ لكل سيرفر له الأولوية، ويشمل `/autoplay off`.
+4. خَلّ **Message Content Intent** مفعّل في Discord Developer Portal للأوامر العربية. البوت يحتاج صلاحيات **View Channel** و**Connect** و**Speak** بالرومين، و**Send Messages** في الشات للأوامر العربية.
+5. سوّ Redeploy وجرب `/testsound`، بعدها `/play` باسم مقطع على Audius وبعدين برابط صوت مباشر. افحص `/queue` في كل سيرفر للتأكد من عزل الطوابير.
 
-## Setup on FadeHost
-1. Create a bot at https://discord.com/developers/applications: **New Application**, then **Bot**, then **Reset Token**.
-2. Invite it with the `bot` and `applications.commands` scopes and the **Connect** and **Speak** permissions.
-3. In the FadeHost panel, deploy the **Music Bot** template and paste the token as `DISCORD_TOKEN`.
-4. In Discord, join a voice channel and run `/testsound`. You hear a short chime.
+## الأوامر
 
-For a quick demo, run `/autoplay set` with your voice channel. The bot waits there and plays as soon as anyone joins, and it streams nothing while the channel is empty.
-
-## Commands
-| Command | What it does |
+| الأمر | وش يسوي |
 |---|---|
-| `/play url` | Plays a direct link to an audio file or stream, or adds it to the queue. |
-| `/radio station` | Plays one of the stations in `RADIO_STATIONS`. |
-| `/testsound` | Plays a short chime, to check that voice works. |
-| `/skip` | Skips to the next track. |
-| `/pause`, `/resume` | Pauses and resumes. |
-| `/stop` | Clears the queue and leaves the channel. With autoplay on, the bot stays. |
-| `/queue` | Shows what is playing and what is next. |
-| `/autoplay set channel source` | Stays in a voice channel and plays `source` while someone is in it. Server managers only. |
-| `/autoplay off`, `/autoplay show` | Turns autoplay off, or shows where it is on. |
+| `/play url` أو `ش اسم المقطع` | يبحث في Audius ويضيف أول نتيجة متاحة للبث. يقبل رابط مقطع Audius أو رابط صوت مباشر بعد. |
+| `/radio station` | يشغّل محطة من `RADIO_STATIONS`. |
+| `/testsound` | يشغّل نغمة اختبار قصيرة. |
+| `/skip` أو `س` | يتخطى المقطع. |
+| `/pause` أو `م`، `/resume` أو `ك` | يوقف مؤقتًا أو يكمل. |
+| `/stop` أو `و` | يوقف ويصفّر الطابور. يبقى في الروم إذا كان مضبوط للدخول الصامت. |
+| `/queue` أو `ط` | يعرض المقطع الحالي والطابور. |
+| `+`، `-`، `ص 70` | يضبط الصوت للمقطع الجاي. |
+| `/autoplay set channel`، `/autoplay show`، `/autoplay off` | يضبط الدخول الصامت، يعرض الروم، أو يلغي الدخول. التعديل لمديري السيرفر. |
 
-When everyone leaves the channel, the bot pauses and leaves after `IDLE_LEAVE_MINUTES`. With autoplay on, it stops the stream and waits for the next listener.
+## متغيرات البيئة
 
-## Environment variables
-| Variable | Default | What it does |
-|---|---|---|
-| `DISCORD_TOKEN` | | **Required.** Your bot token. |
-| `RADIO_STATIONS` | | Stations for `/radio`, as `Name\|https://link` pairs separated by commas. |
-| `AUTOJOIN_CHANNEL_ID` | | Autoplay without the command: the voice channel to stay in. `/autoplay set` wins over it. |
-| `AUTOPLAY` | `testsound` | What autoplay plays: a link, a station name or `testsound`. |
-| `IDLE_LEAVE_MINUTES` | `5` | Minutes with nothing to play, or nobody listening, before the bot leaves. `0` means it stays. |
-| `VOLUME` | `100` | Playback volume in percent, from 1 to 200. |
-| `ACTIVITY` | `/play` | The bot's "Listening to" status. Leave it empty for none. |
-| `ALLOW_PRIVATE_STREAMS` | `false` | Set to `true` to play links on private addresses, such as an Icecast server at home. Only when you trust everyone who can use the bot. |
-| `REGISTER_COMMANDS` | `true` | Set to `false` if something else manages this bot's slash commands. |
-| `FFMPEG_PATH` | `ffmpeg` | Where FFmpeg is. FadeHost has it built in. |
-| `CONFIG_PATH` | `/data/music-config.json` | Where the `/autoplay` settings are saved. |
+| المتغير | الاستخدام |
+|---|---|
+| `DISCORD_TOKEN` | مطلوب. توكن تطبيق Discord الحالي. |
+| `AUDIUS_API_KEY` | مفتاح Audius عند الحاجة. ينرسل لواجهة Audius الرسمية فقط. |
+| `AUTOJOIN_CHANNEL_IDS` | معرّفات الرومات مفصولة بفاصلة. يظل `AUTOJOIN_CHANNEL_ID` الفردي مدعوم. |
+| `RADIO_STATIONS` | محطات، كل مدخل بصيغة `Name\|https://example.com/audio` ومفصول بفاصلة. |
+| `CONFIG_PATH` | مسار ملف إعدادات الرومات. الافتراضي `/data/music-config.json`. للتشغيل المحلي استخدم `./data/music-config.json`. |
+| `IDLE_LEAVE_MINUTES` | مهلة الخمول، افتراضيًا 5. الروم الدائم يظل متصل. |
+| `VOLUME` | مستوى الصوت الافتراضي 100%. |
+| `FFMPEG_PATH` | مسار FFmpeg عند الحاجة. |
+| `ACTIVITY` | حالة البوت، افتراضيًا `/play`. |
+| `REGISTER_COMMANDS` | فعّال افتراضيًا. |
+| `ALLOW_PRIVATE_STREAMS` | خله على الافتراضي `false` للروابط العامة. |
 
-It runs on every FadeHost plan, the free one included. On the free plan it plays one stream at a time, streams have to be on the usual web ports (80, 443, 8080 or 8443), and the bot may move 1 GB a day, in and out together, which covers several hours of music. If it stutters or runs out of traffic, move it to a paid plan from its page in the panel: paid plans reach any port and have no traffic limit.
+البث يمر مباشرة إلى FFmpeg أثناء التشغيل. استمرار البوت والبث يعتمد على وقت التشغيل وحدود الشبكة في خطتك.
 
-## Running it somewhere else
-You need Node.js 22.12 or newer and FFmpeg with libopus. Run `npm install`, set `DISCORD_TOKEN` and `CONFIG_PATH=./data/music-config.json`, then `npm start`.
-
-Built and maintained by [FadeHost](https://fadehost.com). MIT licensed.
+المشروع مبني على [FadeHost Music Bot](https://github.com/FadeHost/discord-music-bot) بترخيص MIT. [توثيق Audius الرسمي](https://docs.audius.co/api/)

@@ -7,9 +7,7 @@ import { checkFfmpeg, players } from './src/player.js';
 assertConfig();
 checkFfmpeg();
 
-// Guilds for slash commands, GuildVoiceStates to see who is in which voice
-// channel and to join one. Neither is privileged, so there is nothing to
-// switch on in the Developer Portal.
+// Message Content Intent must be enabled for the Arabic text commands.
 const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] });
 
 client.once(Events.ClientReady, async (c) => {
@@ -29,8 +27,7 @@ client.once(Events.ClientReady, async (c) => {
   await restoreAutoplay(c);
 });
 
-// Someone joined, left or moved: autoplay starts for the first listener and
-// stops when the last one leaves, so an empty channel costs no bandwidth.
+// Pause requested tracks when the room empties.
 client.on(Events.VoiceStateUpdate, (oldState, newState) => {
   players.get(newState.guild.id)?.updateListeners();
 });
